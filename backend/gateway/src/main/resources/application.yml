@@ -1,0 +1,91 @@
+server:
+  shutdown: graceful
+  port: 8090
+
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  cloud:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: "${SPRING_DATA_REDIS_PASSWORD:}"
+    gateway:
+      discovery:
+        locator:
+          enabled: true
+          lower-case-service-id: true
+      routes:
+        - id: auth-limited
+          uri: lb://user-service
+          predicates:
+            - Path=/api/users/login,/api/users/register,/api/users/captcha
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 2
+                redis-rate-limiter.burstCapacity: 5
+                key-resolver: "#{@clientIpKeyResolver}"
+        - id: user-service
+          uri: lb://user-service
+          predicates:
+            - Path=/api/users/**
+        - id: attraction-service
+          uri: lb://attraction-service
+          predicates:
+            - Path=/api/attractions/**, /api/cities/**, /api/restaurants/**, /api/realtime-status/**
+        - id: route-service
+          uri: lb://route-service
+          predicates:
+            - Path=/api/routes/**, /api/route-optimization/**, /api/ai/**
+        - id: collection-service
+          uri: lb://collection-service
+          predicates:
+            - Path=/api/v1/route-collections/**, /api/route-comments/**, /api/travel-notes/**, /api/feedback/**, /api/v1/notifications/**, /api/v1/user/stats/**, /api/route-share/**
+        - id: file-service
+          uri: lb://file-service
+          predicates:
+            - Path=/api/file/**, /api/resource/**, /api/resource-file/**
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin
+        - name: RequestRateLimiter
+          args:
+            redis-rate-limiter.replenishRate: 20
+            redis-rate-limiter.burstCapacity: 40
+            key-resolver: "#{@clientIpKeyResolver}"
+
+    # Sentinel
+    sentinel:
+      transport:
+        dashboard: localhost:8080
+      eager: true
+      scg:
+        fallback:
+          mode: response
+          response-status: 429
+          response-body: '{"code":429,"message":"璇锋眰杩囦簬棰戠箒锛岃绋嶅悗鍐嶈瘯"}'
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name:-app},%X{traceId:-NA}]"
+  level:
+    travel.gateway: debug
+
+jwt:
+  secret: ${JWT_SECRET:}
+
+
+
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:true}
+
+travel:
+  security:
+    cors:
+      allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080}
+    api-docs-enabled: ${API_DOCS_ENABLED:true}
+    headers:
+      hsts-enabled: ${HSTS_ENABLED:false}
